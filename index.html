@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Faune autour de moi — Naturalist</title>
-  <!-- Leaflet CSS pour la carte -->
+  <title>Nature autour de moi — Faune & Plantes</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -18,6 +17,32 @@
     }
     h1 { font-size: 1.5rem; margin-bottom: 4px; }
     .subtitle { color: #4a6a4a; font-size: 0.9rem; margin-bottom: 16px; }
+
+    /* Onglets */
+    .tabs {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 16px;
+      background: #e0ece0;
+      border-radius: 10px;
+      padding: 4px;
+    }
+    .tab {
+      flex: 1;
+      padding: 10px;
+      border: none;
+      background: transparent;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      color: #3a5a3a;
+      font-weight: 500;
+    }
+    .tab.active {
+      background: #2d6a2d;
+      color: #fff;
+    }
+
     .controls {
       display: flex;
       flex-wrap: wrap;
@@ -50,10 +75,7 @@
       min-height: 1.2em;
     }
     .error { color: #b00020; }
-    #results {
-      display: grid;
-      gap: 12px;
-    }
+    #results { display: grid; gap: 12px; }
     .card {
       background: #fff;
       border-radius: 10px;
@@ -70,40 +92,22 @@
       box-shadow: 0 3px 8px rgba(0,0,0,0.12);
     }
     .card img {
-      width: 80px;
-      height: 80px;
+      width: 80px; height: 80px;
       object-fit: cover;
       border-radius: 8px;
       flex-shrink: 0;
       background: #e0e8e0;
     }
     .card .info { flex: 1; min-width: 0; }
-    .card .common {
-      font-weight: 600;
-      font-size: 1rem;
-      margin-bottom: 2px;
-    }
-    .card .sci {
-      font-style: italic;
-      color: #4a6a4a;
-      font-size: 0.85rem;
-      margin-bottom: 4px;
-    }
-    .card .meta {
-      font-size: 0.8rem;
-      color: #6a8a6a;
-    }
-    .empty {
-      text-align: center;
-      padding: 40px 20px;
-      color: #6a8a6a;
-    }
+    .card .common { font-weight: 600; font-size: 1rem; margin-bottom: 2px; }
+    .card .sci { font-style: italic; color: #4a6a4a; font-size: 0.85rem; margin-bottom: 4px; }
+    .card .meta { font-size: 0.8rem; color: #6a8a6a; }
+    .empty { text-align: center; padding: 40px 20px; color: #6a8a6a; }
 
-    /* Styles de la fenêtre modale */
+    /* Modale */
     .modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.55);
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.55);
       display: none;
       align-items: flex-start;
       justify-content: center;
@@ -115,8 +119,7 @@
     .modal {
       background: #fff;
       border-radius: 14px;
-      width: 100%;
-      max-width: 640px;
+      width: 100%; max-width: 640px;
       margin: 24px auto;
       overflow: hidden;
       box-shadow: 0 10px 30px rgba(0,0,0,0.25);
@@ -133,93 +136,60 @@
       padding: 16px 16px 8px;
       gap: 12px;
     }
-    .modal-header h2 {
-      font-size: 1.2rem;
-      line-height: 1.3;
-    }
-    .modal-header .sci {
-      font-style: italic;
-      color: #4a6a4a;
-      font-size: 0.9rem;
-      margin-top: 2px;
-    }
+    .modal-header h2 { font-size: 1.2rem; line-height: 1.3; }
+    .modal-header .sci { font-style: italic; color: #4a6a4a; font-size: 0.9rem; margin-top: 2px; }
     .close-btn {
-      background: #eef3ee;
-      color: #1a2e1a;
-      border: none;
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      font-size: 1.2rem;
-      line-height: 1;
-      cursor: pointer;
-      flex-shrink: 0;
+      background: #eef3ee; color: #1a2e1a;
+      border: none; width: 34px; height: 34px;
+      border-radius: 50%; font-size: 1.2rem; line-height: 1;
+      cursor: pointer; flex-shrink: 0;
     }
     .close-btn:hover { background: #d8e4d8; }
     .modal-photo {
-      width: 100%;
-      max-height: 260px;
-      object-fit: cover;
-      background: #e0e8e0;
+      width: 100%; max-height: 260px;
+      object-fit: cover; background: #e0e8e0;
       display: none;
     }
-    .modal-body {
-      padding: 16px;
-      display: grid;
-      gap: 12px;
-    }
-    .modal-meta {
-      font-size: 0.9rem;
-      color: #3a5a3a;
-      display: grid;
-      gap: 4px;
-    }
+    .modal-body { padding: 16px; display: grid; gap: 12px; }
+    .modal-meta { font-size: 0.9rem; color: #3a5a3a; display: grid; gap: 4px; }
     .modal-desc {
-      font-size: 0.92rem;
-      line-height: 1.45;
-      color: #1a2e1a;
+      font-size: 0.92rem; line-height: 1.45; color: #1a2e1a;
       white-space: pre-line;
       background: #f6faf6;
-      border-radius: 8px;
-      padding: 10px 12px;
+      border-radius: 8px; padding: 10px 12px;
       border: 1px solid #e0ece0;
     }
     #modalMap {
-      width: 100%;
-      height: 240px;
+      width: 100%; height: 240px;
       border-radius: 10px;
       border: 1px solid #d0dfd0;
     }
     .modal-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding: 0 16px 16px;
+      display: flex; flex-wrap: wrap;
+      gap: 8px; padding: 0 16px 16px;
     }
     .modal-actions a, .modal-actions button {
-      text-decoration: none;
-      font-size: 0.9rem;
-      padding: 9px 14px;
-      border-radius: 8px;
+      text-decoration: none; font-size: 0.9rem;
+      padding: 9px 14px; border-radius: 8px;
       display: inline-block;
     }
-    .btn-primary {
-      background: #2d6a2d;
-      color: #fff;
-      border: none;
-    }
+    .btn-primary { background: #2d6a2d; color: #fff; border: none; }
     .btn-primary:hover { background: #1f4f1f; }
     .btn-secondary {
-      background: #eef3ee;
-      color: #1a2e1a;
+      background: #eef3ee; color: #1a2e1a;
       border: 1px solid #c8dcc8;
     }
     .btn-secondary:hover { background: #dfe9df; }
   </style>
 </head>
 <body>
-  <h1>🌿 Faune autour de moi</h1>
+  <h1>🌿 Nature autour de moi</h1>
   <p class="subtitle">Données iNaturalist · observations des 10 derniers jours à proximité</p>
+
+  <div class="tabs">
+    <button class="tab active" id="tabFaune">🐾 Faune</button>
+    <button class="tab" id="tabPlantes">🌱 Plantes</button>
+  </div>
 
   <div class="controls">
     <button id="locateBtn">📍 Me localiser et chercher</button>
@@ -234,7 +204,7 @@
   <div id="status"></div>
   <div id="results"></div>
 
-  <!-- Fenêtre modale de détail -->
+  <!-- Modale -->
   <div class="modal-overlay" id="modalOverlay">
     <div class="modal" role="dialog" aria-modal="true">
       <div class="modal-header">
@@ -257,7 +227,6 @@
     </div>
   </div>
 
-  <!-- Leaflet JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const API_BASE = "https://api.inaturalist.org/v1/observations";
@@ -265,8 +234,9 @@
     const radiusSelect = document.getElementById("radiusSelect");
     const statusEl = document.getElementById("status");
     const resultsEl = document.getElementById("results");
+    const tabFaune = document.getElementById("tabFaune");
+    const tabPlantes = document.getElementById("tabPlantes");
 
-    // Éléments de la modale
     const modalOverlay = document.getElementById("modalOverlay");
     const modalCommon = document.getElementById("modalCommon");
     const modalSci = document.getElementById("modalSci");
@@ -279,6 +249,7 @@
 
     let map = null;
     let marker = null;
+    let currentTaxonId = null; // null = faune (tous), 47126 = plantes
 
     function setStatus(msg, isError = false) {
       statusEl.textContent = msg;
@@ -292,26 +263,23 @@
       return div.innerHTML;
     }
 
-    // Fonction utilitaire pour récupérer le meilleur nom commun disponible
     function getCommonName(taxon) {
       if (!taxon) return "Espèce inconnue";
-      // 1. Nom commun français (preferred_common_name avec locale=fr)
       if (taxon.preferred_common_name) return taxon.preferred_common_name;
-      // 2. Chercher dans taxon_names un nom en français
       if (taxon.taxon_names && taxon.taxon_names.length > 0) {
         const frName = taxon.taxon_names.find(tn => tn.locale === "fr" && tn.is_valid);
         if (frName) return frName.name;
         const enName = taxon.taxon_names.find(tn => tn.locale === "en" && tn.is_valid);
         if (enName) return enName.name;
       }
-      // 3. Fallback : nom scientifique
       return taxon.name || "Espèce inconnue";
     }
 
     function renderObservations(observations) {
       resultsEl.innerHTML = "";
       if (!observations || observations.length === 0) {
-        resultsEl.innerHTML = '<div class="empty">Aucune observation trouvée dans ce rayon durant les 10 derniers jours. Essayez un rayon plus large.</div>';
+        const label = currentTaxonId === 47126 ? "plantes" : "observations";
+        resultsEl.innerHTML = `<div class="empty">Aucune ${label} trouvée dans ce rayon durant les 10 derniers jours. Essayez un rayon plus large.</div>`;
         return;
       }
 
@@ -361,7 +329,6 @@
       modalCommon.textContent = commonName;
       modalSci.textContent = sciName;
 
-      // Photo en grand
       const photoUrl = obs.photos && obs.photos.length > 0
         ? obs.photos[0].url.replace("square", "large")
         : null;
@@ -372,7 +339,6 @@
         modalPhoto.style.display = "none";
       }
 
-      // Métadonnées textuelles
       const metaLines = [];
       if (obs.observed_on) metaLines.push(`📅 Observé le : ${obs.observed_on}`);
       if (obs.place_guess) metaLines.push(`📍 Lieu : ${obs.place_guess}`);
@@ -387,7 +353,6 @@
       }
       modalMeta.innerHTML = metaLines.map(line => `<div>${escapeHtml(line)}</div>`).join("");
 
-      // Lien vers iNaturalist
       if (obs.id) {
         modalInatLink.href = `https://www.inaturalist.org/observations/${obs.id}`;
         modalInatLink.style.display = "inline-block";
@@ -395,11 +360,9 @@
         modalInatLink.style.display = "none";
       }
 
-      // Afficher la modale
       modalOverlay.classList.add("open");
 
-      // Carte
-      const geo = obs.geojson?.coordinates; // [lng, lat]
+      const geo = obs.geojson?.coordinates;
       const lat = geo ? geo[1] : obs.location?.split(",")[0];
       const lng = geo ? geo[0] : obs.location?.split(",")[1];
 
@@ -414,9 +377,7 @@
           map.setView([lat || 48.8566, lng || 2.3522], 12);
         }
 
-        if (marker) {
-          marker.remove();
-        }
+        if (marker) marker.remove();
         if (lat && lng) {
           marker = L.marker([lat, lng]).addTo(map);
           marker.bindPopup(`<strong>${escapeHtml(commonName)}</strong>`).openPopup();
@@ -449,8 +410,13 @@
         order_by: "observed_on",
         quality_grade: "research",
         d1: d1,
-        locale: "fr"  // <-- Demande les noms communs en français
+        locale: "fr"
       });
+
+      // Ajout du filtre taxon si on est sur l'onglet Plantes
+      if (currentTaxonId) {
+        params.append("taxon_id", currentTaxonId);
+      }
 
       const url = `${API_BASE}?${params.toString()}`;
       const response = await fetch(url);
@@ -477,12 +443,13 @@
         async (position) => {
           const { latitude, longitude } = position.coords;
           const radius = parseInt(radiusSelect.value, 10);
+          const label = currentTaxonId === 47126 ? "plantes" : "observations";
 
-          setStatus(`Position trouvée (${latitude.toFixed(3)}, ${longitude.toFixed(3)}). Recherche des observations des 10 derniers jours…`);
+          setStatus(`Position trouvée (${latitude.toFixed(3)}, ${longitude.toFixed(3)}). Recherche des ${label} des 10 derniers jours…`);
 
           try {
             const observations = await fetchNearby(latitude, longitude, radius);
-            setStatus(`${observations.length} observation(s) des 10 derniers jours dans un rayon de ${radius} km. Cliquez sur une carte pour plus de détails.`);
+            setStatus(`${observations.length} ${label} des 10 derniers jours dans un rayon de ${radius} km. Cliquez sur une carte pour plus de détails.`);
             renderObservations(observations);
           } catch (err) {
             setStatus("Erreur lors de la récupération des données : " + err.message, true);
@@ -501,6 +468,23 @@
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
       );
     }
+
+    // Gestion des onglets
+    tabFaune.addEventListener("click", () => {
+      tabFaune.classList.add("active");
+      tabPlantes.classList.remove("active");
+      currentTaxonId = null;
+      setStatus("Onglet Faune sélectionné. Cliquez sur « Me localiser » pour chercher.");
+      resultsEl.innerHTML = "";
+    });
+
+    tabPlantes.addEventListener("click", () => {
+      tabPlantes.classList.add("active");
+      tabFaune.classList.remove("active");
+      currentTaxonId = 47126; // ID iNaturalist pour Plantae
+      setStatus("Onglet Plantes sélectionné. Cliquez sur « Me localiser » pour chercher.");
+      resultsEl.innerHTML = "";
+    });
 
     locateBtn.addEventListener("click", handleLocate);
   </script>
