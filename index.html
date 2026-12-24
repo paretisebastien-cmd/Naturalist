@@ -45,6 +45,72 @@
       color: #fff;
     }
 
+    /* Barre de recherche avec suggestions */
+    .search-wrapper {
+      position: relative;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .search-wrapper.visible { display: block; }
+    .search-input-row {
+      display: flex;
+      gap: 6px;
+    }
+    #plantSearch {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid #b0c4b0;
+      font-size: 0.95rem;
+      background: #fff;
+    }
+    #clearSearch {
+      background: #eef3ee;
+      color: #1a2e1a;
+      border: 1px solid #c8dcc8;
+      border-radius: 8px;
+      width: 42px;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+    #clearSearch:hover { background: #dfe9df; }
+    .suggestions {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      background: #fff;
+      border: 1px solid #c8dcc8;
+      border-radius: 8px;
+      margin-top: 4px;
+      max-height: 280px;
+      overflow-y: auto;
+      z-index: 500;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.15);
+      display: none;
+    }
+    .suggestions.open { display: block; }
+    .suggestion {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      cursor: pointer;
+      border-bottom: 1px solid #f0f4f0;
+    }
+    .suggestion:last-child { border-bottom: none; }
+    .suggestion:hover { background: #f0f8f0; }
+    .suggestion img {
+      width: 36px; height: 36px;
+      object-fit: cover;
+      border-radius: 6px;
+      background: #e0e8e0;
+      flex-shrink: 0;
+    }
+    .suggestion .s-text { flex: 1; min-width: 0; }
+    .suggestion .s-common { font-weight: 600; font-size: 0.9rem; }
+    .suggestion .s-sci { font-style: italic; font-size: 0.78rem; color: #4a6a4a; }
+
     .controls {
       display: flex;
       flex-wrap: wrap;
@@ -194,6 +260,15 @@
     <button class="tab" id="tabPlantesAll">🌿 Plantes (toutes)</button>
   </div>
 
+  <!-- Barre de recherche (visible uniquement sur les onglets Plantes) -->
+  <div class="search-wrapper" id="searchWrapper">
+    <div class="search-input-row">
+      <input type="text" id="plantSearch" placeholder="🔍 Rechercher une plante (nom français ou scientifique)…" autocomplete="off" />
+      <button id="clearSearch" title="Effacer la recherche">✕</button>
+    </div>
+    <div class="suggestions" id="suggestions"></div>
+  </div>
+
   <div class="controls">
     <button id="locateBtn">📍 Me localiser et chercher</button>
     <select id="radiusSelect">
@@ -233,6 +308,9 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const API_BASE = "https://api.inaturalist.org/v1/observations";
+    const AUTOCOMPLETE_API = "https://api.inaturalist.org/v1/taxa/autocomplete";
+    const PLANTAE_ID = "47126";
+
     const locateBtn = document.getElementById("locateBtn");
     const radiusSelect = document.getElementById("radiusSelect");
     const statusEl = document.getElementById("status");
@@ -241,6 +319,11 @@
     const tabFaune = document.getElementById("tabFaune");
     const tabPlantesRecent = document.getElementById("tabPlantesRecent");
     const tabPlantesAll = document.getElementById("tabPlantesAll");
+
+    const searchWrapper = document.getElementById("searchWrapper");
+    const plantSearch = document.getElementById("plantSearch");
+    const suggestionsBox = document.getElementById("suggestions");
+    const clearSearch = document.getElementById("clearSearch");
 
     const modalOverlay = document.getElementById("modalOverlay");
     const modalCommon = document.getElementById("modalCommon");
@@ -254,9 +337,12 @@
 
     let map = null;
     let marker = null;
-
-    // Mode actif : 'faune10' | 'plantes10' | 'plantesAll'
     let currentMode = 'faune10';
+    let selectedTaxonId = null; // ID du taxon sélectionné via recherche
+    let selectedTaxonName = null;
+    let lastCoords = null; // mémorise la dernière position pour pouvoir relancer
+    let suggestTimeout = null;
+    let suggestCache = [];
 
     function setStatus(msg, isError = false) {
       statusEl.textContent = msg;
@@ -415,23 +501,20 @@
       });
 
       if (currentMode === 'faune10') {
-        // Faune uniquement, 10 derniers jours, qualité recherche
         const tenDaysAgo = new Date();
         tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
         params.append("d1", tenDaysAgo.toISOString().split("T")[0]);
         params.append("quality_grade", "research");
-        params.append("without_taxon_id", "47126"); // exclure les plantes
+        params.append("without_taxon_id", PLANTAE_ID);
       } else if (currentMode === 'plantes10') {
-        // Plantes, 10 derniers jours, qualité recherche
         const tenDaysAgo = new Date();
         tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
         params.append("d1", tenDaysAgo.toISOString().split("T")[0]);
         params.append("quality_grade", "research");
-        params.append("taxon_id", "47126"); // plantes
+        params.append("taxon_id", selectedTaxonId || PLANTAE_ID);
       } else if (currentMode === 'plantesAll') {
-        // Plantes, toutes périodes, sans filtre de qualité pour maximiser la couverture
-        params.append("taxon_id", "47126");
-        params.append("order_by", "species_guess"); // regrouper par espèce
+        params.append("taxon_id", selectedTaxonId || PLANTAE_ID);
+        params.append("order_by", "species_guess");
       }
 
       const url = `${API_BASE}?${params.toString()}`;
@@ -443,6 +526,31 @@
 
       const data = await response.json();
       return data.results || [];
+    }
+
+    async function runSearchForCurrentCoords() {
+      if (!lastCoords) return;
+      const { latitude, longitude } = lastCoords;
+      const radius = parseInt(radiusSelect.value, 10);
+
+      let label = "observations";
+      if (currentMode === 'faune10') label = "observations de faune (10 derniers jours)";
+      if (currentMode === 'plantes10') label = "plantes (10 derniers jours)";
+      if (currentMode === 'plantesAll') label = "espèces de plantes connues autour de vous";
+
+      if (selectedTaxonName) {
+        label = `« ${selectedTaxonName} »`;
+      }
+
+      setStatus(`Recherche : ${label} — rayon ${radius} km…`);
+
+      try {
+        const observations = await fetchNearby(latitude, longitude, radius);
+        setStatus(`${observations.length} résultat(s) — ${label} — rayon ${radius} km.`);
+        renderObservations(observations);
+      } catch (err) {
+        setStatus("Erreur lors de la récupération des données : " + err.message, true);
+      }
     }
 
     function handleLocate() {
@@ -457,25 +565,9 @@
 
       navigator.geolocation.getCurrentPosition(
         async (position) => {
-          const { latitude, longitude } = position.coords;
-          const radius = parseInt(radiusSelect.value, 10);
-
-          let label = "observations";
-          if (currentMode === 'faune10') label = "observations de faune (10 derniers jours)";
-          if (currentMode === 'plantes10') label = "plantes (10 derniers jours)";
-          if (currentMode === 'plantesAll') label = "espèces de plantes connues autour de vous";
-
-          setStatus(`Position trouvée (${latitude.toFixed(3)}, ${longitude.toFixed(3)}). Recherche : ${label}…`);
-
-          try {
-            const observations = await fetchNearby(latitude, longitude, radius);
-            setStatus(`${observations.length} résultat(s) — ${label} — rayon ${radius} km.`);
-            renderObservations(observations);
-          } catch (err) {
-            setStatus("Erreur lors de la récupération des données : " + err.message, true);
-          } finally {
-            locateBtn.disabled = false;
-          }
+          lastCoords = position.coords;
+          locateBtn.disabled = false;
+          await runSearchForCurrentCoords();
         },
         (error) => {
           let msg = "Impossible d'obtenir votre position.";
@@ -489,14 +581,132 @@
       );
     }
 
+    // --- Autocomplete ---
+    async function fetchSuggestions(query) {
+      const params = new URLSearchParams({
+        q: query,
+        taxon_id: PLANTAE_ID,
+        locale: "fr",
+        per_page: 10
+      });
+      const url = `${AUTOCOMPLETE_API}?${params.toString()}`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Erreur autocomplete");
+      const data = await response.json();
+      return data.results || [];
+    }
+
+    function renderSuggestions(results) {
+      suggestCache = results;
+      suggestionsBox.innerHTML = "";
+      if (!results || results.length === 0) {
+        suggestionsBox.classList.remove("open");
+        return;
+      }
+      results.forEach(taxon => {
+        const item = document.createElement("div");
+        item.className = "suggestion";
+
+        const img = document.createElement("img");
+        img.alt = taxon.name || "";
+        if (taxon.default_photo?.square_url) {
+          img.src = taxon.default_photo.square_url;
+        } else {
+          img.style.display = "none";
+        }
+
+        const text = document.createElement("div");
+        text.className = "s-text";
+        const commonName = taxon.preferred_common_name || taxon.name;
+        const sciName = taxon.name || "";
+        text.innerHTML = `
+          <div class="s-common">${escapeHtml(commonName)}</div>
+          <div class="s-sci">${escapeHtml(sciName)}</div>
+        `;
+
+        item.appendChild(img);
+        item.appendChild(text);
+        item.addEventListener("click", () => {
+          selectedTaxonId = taxon.id;
+          selectedTaxonName = commonName;
+          plantSearch.value = commonName;
+          suggestionsBox.classList.remove("open");
+          if (lastCoords) runSearchForCurrentCoords();
+        });
+
+        suggestionsBox.appendChild(item);
+      });
+      suggestionsBox.classList.add("open");
+    }
+
+    plantSearch.addEventListener("input", () => {
+      const query = plantSearch.value.trim();
+      selectedTaxonId = null;
+      selectedTaxonName = null;
+
+      if (suggestTimeout) clearTimeout(suggestTimeout);
+
+      if (query.length < 2) {
+        suggestionsBox.classList.remove("open");
+        return;
+      }
+
+      suggestTimeout = setTimeout(async () => {
+        try {
+          const results = await fetchSuggestions(query);
+          renderSuggestions(results);
+        } catch (err) {
+          suggestionsBox.classList.remove("open");
+        }
+      }, 300);
+    });
+
+    plantSearch.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && lastCoords) {
+        suggestionsBox.classList.remove("open");
+        if (!selectedTaxonId) {
+          selectedTaxonName = plantSearch.value.trim() || null;
+        }
+        runSearchForCurrentCoords();
+      }
+    });
+
+    clearSearch.addEventListener("click", () => {
+      plantSearch.value = "";
+      selectedTaxonId = null;
+      selectedTaxonName = null;
+      suggestionsBox.classList.remove("open");
+      if (lastCoords) runSearchForCurrentCoords();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!searchWrapper.contains(e.target)) {
+        suggestionsBox.classList.remove("open");
+      }
+    });
+
     function setActiveTab(activeTab, mode) {
       [tabFaune, tabPlantesRecent, tabPlantesAll].forEach(t => t.classList.remove("active"));
       activeTab.classList.add("active");
       currentMode = mode;
+
+      // Afficher/masquer la barre de recherche selon l'onglet
+      if (mode === 'faune10') {
+        searchWrapper.classList.remove("visible");
+        selectedTaxonId = null;
+        selectedTaxonName = null;
+        plantSearch.value = "";
+      } else {
+        searchWrapper.classList.add("visible");
+      }
+
       resultsEl.innerHTML = "";
+
       if (mode === 'faune10') setStatus("Onglet Faune (10 derniers jours). Cliquez sur « Me localiser ».");
-      if (mode === 'plantes10') setStatus("Onglet Plantes (10 derniers jours). Cliquez sur « Me localiser ».");
-      if (mode === 'plantesAll') setStatus("Onglet Plantes (toutes périodes). Cliquez sur « Me localiser ».");
+      if (mode === 'plantes10') setStatus("Onglet Plantes (10 derniers jours). Cliquez sur « Me localiser » ou recherchez une plante.");
+      if (mode === 'plantesAll') setStatus("Onglet Plantes (toutes périodes). Cliquez sur « Me localiser » ou recherchez une plante.");
+
+      if (lastCoords) runSearchForCurrentCoords();
     }
 
     tabFaune.addEventListener("click", () => setActiveTab(tabFaune, 'faune10'));
