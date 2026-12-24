@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Faune autour de moi — Naturalist</title>
+  <!-- Leaflet CSS pour la carte -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -60,6 +62,12 @@
       gap: 12px;
       box-shadow: 0 1px 3px rgba(0,0,0,0.08);
       align-items: flex-start;
+      cursor: pointer;
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+    .card:hover, .card:active {
+      transform: translateY(-1px);
+      box-shadow: 0 3px 8px rgba(0,0,0,0.12);
     }
     .card img {
       width: 80px;
@@ -90,6 +98,123 @@
       padding: 40px 20px;
       color: #6a8a6a;
     }
+
+    /* Styles de la fenêtre modale */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+      overflow-y: auto;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: #fff;
+      border-radius: 14px;
+      width: 100%;
+      max-width: 640px;
+      margin: 24px auto;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+      animation: fadeIn 0.15s ease;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding: 16px 16px 8px;
+      gap: 12px;
+    }
+    .modal-header h2 {
+      font-size: 1.2rem;
+      line-height: 1.3;
+    }
+    .modal-header .sci {
+      font-style: italic;
+      color: #4a6a4a;
+      font-size: 0.9rem;
+      margin-top: 2px;
+    }
+    .close-btn {
+      background: #eef3ee;
+      color: #1a2e1a;
+      border: none;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      font-size: 1.2rem;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .close-btn:hover { background: #d8e4d8; }
+    .modal-photo {
+      width: 100%;
+      max-height: 260px;
+      object-fit: cover;
+      background: #e0e8e0;
+      display: none;
+    }
+    .modal-body {
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+    }
+    .modal-meta {
+      font-size: 0.9rem;
+      color: #3a5a3a;
+      display: grid;
+      gap: 4px;
+    }
+    .modal-desc {
+      font-size: 0.92rem;
+      line-height: 1.45;
+      color: #1a2e1a;
+      white-space: pre-line;
+      background: #f6faf6;
+      border-radius: 8px;
+      padding: 10px 12px;
+      border: 1px solid #e0ece0;
+    }
+    #modalMap {
+      width: 100%;
+      height: 240px;
+      border-radius: 10px;
+      border: 1px solid #d0dfd0;
+    }
+    .modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 0 16px 16px;
+    }
+    .modal-actions a, .modal-actions button {
+      text-decoration: none;
+      font-size: 0.9rem;
+      padding: 9px 14px;
+      border-radius: 8px;
+      display: inline-block;
+    }
+    .btn-primary {
+      background: #2d6a2d;
+      color: #fff;
+      border: none;
+    }
+    .btn-primary:hover { background: #1f4f1f; }
+    .btn-secondary {
+      background: #eef3ee;
+      color: #1a2e1a;
+      border: 1px solid #c8dcc8;
+    }
+    .btn-secondary:hover { background: #dfe9df; }
   </style>
 </head>
 <body>
@@ -109,6 +234,31 @@
   <div id="status"></div>
   <div id="results"></div>
 
+  <!-- Fenêtre modale de détail -->
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <div>
+          <h2 id="modalCommon"></h2>
+          <div class="sci" id="modalSci"></div>
+        </div>
+        <button class="close-btn" id="modalClose" aria-label="Fermer">✕</button>
+      </div>
+      <img class="modal-photo" id="modalPhoto" alt="Photo de l'observation" />
+      <div class="modal-body">
+        <div class="modal-meta" id="modalMeta"></div>
+        <div class="modal-desc" id="modalDesc" style="display:none;"></div>
+        <div id="modalMap"></div>
+      </div>
+      <div class="modal-actions">
+        <a id="modalInatLink" class="btn-primary" target="_blank" rel="noopener">🔗 Voir sur iNaturalist</a>
+        <button id="modalCloseBtn2" class="btn-secondary">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const API_BASE = "https://api.inaturalist.org/v1/observations";
     const locateBtn = document.getElementById("locateBtn");
@@ -116,9 +266,30 @@
     const statusEl = document.getElementById("status");
     const resultsEl = document.getElementById("results");
 
+    // Éléments de la modale
+    const modalOverlay = document.getElementById("modalOverlay");
+    const modalCommon = document.getElementById("modalCommon");
+    const modalSci = document.getElementById("modalSci");
+    const modalPhoto = document.getElementById("modalPhoto");
+    const modalMeta = document.getElementById("modalMeta");
+    const modalDesc = document.getElementById("modalDesc");
+    const modalInatLink = document.getElementById("modalInatLink");
+    const modalClose = document.getElementById("modalClose");
+    const modalCloseBtn2 = document.getElementById("modalCloseBtn2");
+
+    let map = null;
+    let marker = null;
+
     function setStatus(msg, isError = false) {
       statusEl.textContent = msg;
       statusEl.className = isError ? "error" : "";
+    }
+
+    function escapeHtml(text) {
+      if (!text) return "";
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
     }
 
     function renderObservations(observations) {
@@ -162,22 +333,98 @@
 
         card.appendChild(img);
         card.appendChild(info);
+        card.addEventListener("click", () => openModal(obs));
         resultsEl.appendChild(card);
       });
     }
 
-    function escapeHtml(text) {
-      if (!text) return "";
-      const div = document.createElement("div");
-      div.textContent = text;
-      return div.innerHTML;
+    function openModal(obs) {
+      const commonName = obs.taxon?.preferred_common_name || obs.taxon?.name || "Espèce inconnue";
+      const sciName = obs.taxon?.name || "";
+
+      modalCommon.textContent = commonName;
+      modalSci.textContent = sciName;
+
+      // Photo en grand
+      const photoUrl = obs.photos && obs.photos.length > 0
+        ? obs.photos[0].url.replace("square", "large")
+        : null;
+      if (photoUrl) {
+        modalPhoto.src = photoUrl;
+        modalPhoto.style.display = "block";
+      } else {
+        modalPhoto.style.display = "none";
+      }
+
+      // Métadonnées textuelles
+      const metaLines = [];
+      if (obs.observed_on) metaLines.push(`📅 Observé le : ${obs.observed_on}`);
+      if (obs.place_guess) metaLines.push(`📍 Lieu : ${obs.place_guess}`);
+      if (obs.user?.login) metaLines.push(`👤 Observateur : ${obs.user.login}`);
+      if (obs.taxon?.iconic_taxon_name) metaLines.push(`🧬 Groupe : ${obs.taxon.iconic_taxon_name}`);
+      if (obs.quality_grade) metaLines.push(`✅ Qualité : ${obs.quality_grade}`);
+      if (obs.description) {
+        modalDesc.textContent = obs.description;
+        modalDesc.style.display = "block";
+      } else {
+        modalDesc.style.display = "none";
+      }
+      modalMeta.innerHTML = metaLines.map(line => `<div>${escapeHtml(line)}</div>`).join("");
+
+      // Lien vers iNaturalist
+      if (obs.id) {
+        modalInatLink.href = `https://www.inaturalist.org/observations/${obs.id}`;
+        modalInatLink.style.display = "inline-block";
+      } else {
+        modalInatLink.style.display = "none";
+      }
+
+      // Afficher la modale
+      modalOverlay.classList.add("open");
+
+      // Carte
+      const geo = obs.geojson?.coordinates; // [lng, lat]
+      const lat = geo ? geo[1] : obs.location?.split(",")[0];
+      const lng = geo ? geo[0] : obs.location?.split(",")[1];
+
+      // Initialiser la carte après que la modale soit visible
+      setTimeout(() => {
+        if (!map) {
+          map = L.map("modalMap").setView([lat || 48.8566, lng || 2.3522], 12);
+          L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "© OpenStreetMap"
+          }).addTo(map);
+        } else {
+          map.setView([lat || 48.8566, lng || 2.3522], 12);
+        }
+
+        if (marker) {
+          marker.remove();
+        }
+        if (lat && lng) {
+          marker = L.marker([lat, lng]).addTo(map);
+          marker.bindPopup(`<strong>${escapeHtml(commonName)}</strong>`).openPopup();
+        }
+
+        map.invalidateSize();
+      }, 100);
     }
 
+    function closeModal() {
+      modalOverlay.classList.remove("open");
+    }
+
+    modalClose.addEventListener("click", closeModal);
+    modalCloseBtn2.addEventListener("click", closeModal);
+    modalOverlay.addEventListener("click", (e) => {
+      if (e.target === modalOverlay) closeModal();
+    });
+
     async function fetchNearby(lat, lng, radiusKm) {
-      // Calcul de la date limite : il y a 10 jours par rapport à aujourd'hui
       const tenDaysAgo = new Date();
       tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
-      const d1 = tenDaysAgo.toISOString().split("T")[0]; // format YYYY-MM-DD
+      const d1 = tenDaysAgo.toISOString().split("T")[0];
 
       const params = new URLSearchParams({
         lat: lat.toFixed(4),
@@ -219,7 +466,7 @@
 
           try {
             const observations = await fetchNearby(latitude, longitude, radius);
-            setStatus(`${observations.length} observation(s) des 10 derniers jours dans un rayon de ${radius} km.`);
+            setStatus(`${observations.length} observation(s) des 10 derniers jours dans un rayon de ${radius} km. Cliquez sur une carte pour plus de détails.`);
             renderObservations(observations);
           } catch (err) {
             setStatus("Erreur lors de la récupération des données : " + err.message, true);
