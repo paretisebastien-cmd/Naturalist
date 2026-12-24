@@ -26,17 +26,19 @@
       background: #e0ece0;
       border-radius: 10px;
       padding: 4px;
+      flex-wrap: wrap;
     }
     .tab {
-      flex: 1;
-      padding: 10px;
+      flex: 1 1 auto;
+      padding: 10px 8px;
       border: none;
       background: transparent;
       border-radius: 8px;
-      font-size: 0.95rem;
+      font-size: 0.9rem;
       cursor: pointer;
       color: #3a5a3a;
       font-weight: 500;
+      white-space: nowrap;
     }
     .tab.active {
       background: #2d6a2d;
@@ -184,11 +186,12 @@
 </head>
 <body>
   <h1>🌿 Nature autour de moi</h1>
-  <p class="subtitle">Données iNaturalist · observations des 10 derniers jours à proximité</p>
+  <p class="subtitle">Données iNaturalist · à proximité</p>
 
   <div class="tabs">
-    <button class="tab active" id="tabFaune">🐾 Faune</button>
-    <button class="tab" id="tabPlantes">🌱 Plantes</button>
+    <button class="tab active" id="tabFaune">🐾 Faune (10 j)</button>
+    <button class="tab" id="tabPlantesRecent">🌱 Plantes (10 j)</button>
+    <button class="tab" id="tabPlantesAll">🌿 Plantes (toutes)</button>
   </div>
 
   <div class="controls">
@@ -234,8 +237,10 @@
     const radiusSelect = document.getElementById("radiusSelect");
     const statusEl = document.getElementById("status");
     const resultsEl = document.getElementById("results");
+
     const tabFaune = document.getElementById("tabFaune");
-    const tabPlantes = document.getElementById("tabPlantes");
+    const tabPlantesRecent = document.getElementById("tabPlantesRecent");
+    const tabPlantesAll = document.getElementById("tabPlantesAll");
 
     const modalOverlay = document.getElementById("modalOverlay");
     const modalCommon = document.getElementById("modalCommon");
@@ -249,7 +254,9 @@
 
     let map = null;
     let marker = null;
-    let currentTaxonId = null; // null = faune (tous), 47126 = plantes
+
+    // Mode actif : 'faune10' | 'plantes10' | 'plantesAll'
+    let currentMode = 'faune10';
 
     function setStatus(msg, isError = false) {
       statusEl.textContent = msg;
@@ -278,8 +285,8 @@
     function renderObservations(observations) {
       resultsEl.innerHTML = "";
       if (!observations || observations.length === 0) {
-        const label = currentTaxonId === 47126 ? "plantes" : "observations";
-        resultsEl.innerHTML = `<div class="empty">Aucune ${label} trouvée dans ce rayon durant les 10 derniers jours. Essayez un rayon plus large.</div>`;
+        const label = currentMode === 'faune10' ? "d'observations de faune" : "de plantes";
+        resultsEl.innerHTML = `<div class="empty">Aucune ${label} trouvée dans ce rayon. Essayez un rayon plus large.</div>`;
         return;
       }
 
@@ -398,24 +405,33 @@
     });
 
     async function fetchNearby(lat, lng, radiusKm) {
-      const tenDaysAgo = new Date();
-      tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
-      const d1 = tenDaysAgo.toISOString().split("T")[0];
-
       const params = new URLSearchParams({
         lat: lat.toFixed(4),
         lng: lng.toFixed(4),
         radius: radiusKm,
-        per_page: 30,
+        per_page: 50,
         order_by: "observed_on",
-        quality_grade: "research",
-        d1: d1,
         locale: "fr"
       });
 
-      // Ajout du filtre taxon si on est sur l'onglet Plantes
-      if (currentTaxonId) {
-        params.append("taxon_id", currentTaxonId);
+      if (currentMode === 'faune10') {
+        // Faune uniquement, 10 derniers jours, qualité recherche
+        const tenDaysAgo = new Date();
+        tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
+        params.append("d1", tenDaysAgo.toISOString().split("T")[0]);
+        params.append("quality_grade", "research");
+        params.append("without_taxon_id", "47126"); // exclure les plantes
+      } else if (currentMode === 'plantes10') {
+        // Plantes, 10 derniers jours, qualité recherche
+        const tenDaysAgo = new Date();
+        tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
+        params.append("d1", tenDaysAgo.toISOString().split("T")[0]);
+        params.append("quality_grade", "research");
+        params.append("taxon_id", "47126"); // plantes
+      } else if (currentMode === 'plantesAll') {
+        // Plantes, toutes périodes, sans filtre de qualité pour maximiser la couverture
+        params.append("taxon_id", "47126");
+        params.append("order_by", "species_guess"); // regrouper par espèce
       }
 
       const url = `${API_BASE}?${params.toString()}`;
@@ -443,13 +459,17 @@
         async (position) => {
           const { latitude, longitude } = position.coords;
           const radius = parseInt(radiusSelect.value, 10);
-          const label = currentTaxonId === 47126 ? "plantes" : "observations";
 
-          setStatus(`Position trouvée (${latitude.toFixed(3)}, ${longitude.toFixed(3)}). Recherche des ${label} des 10 derniers jours…`);
+          let label = "observations";
+          if (currentMode === 'faune10') label = "observations de faune (10 derniers jours)";
+          if (currentMode === 'plantes10') label = "plantes (10 derniers jours)";
+          if (currentMode === 'plantesAll') label = "espèces de plantes connues autour de vous";
+
+          setStatus(`Position trouvée (${latitude.toFixed(3)}, ${longitude.toFixed(3)}). Recherche : ${label}…`);
 
           try {
             const observations = await fetchNearby(latitude, longitude, radius);
-            setStatus(`${observations.length} ${label} des 10 derniers jours dans un rayon de ${radius} km. Cliquez sur une carte pour plus de détails.`);
+            setStatus(`${observations.length} résultat(s) — ${label} — rayon ${radius} km.`);
             renderObservations(observations);
           } catch (err) {
             setStatus("Erreur lors de la récupération des données : " + err.message, true);
@@ -469,22 +489,19 @@
       );
     }
 
-    // Gestion des onglets
-    tabFaune.addEventListener("click", () => {
-      tabFaune.classList.add("active");
-      tabPlantes.classList.remove("active");
-      currentTaxonId = null;
-      setStatus("Onglet Faune sélectionné. Cliquez sur « Me localiser » pour chercher.");
+    function setActiveTab(activeTab, mode) {
+      [tabFaune, tabPlantesRecent, tabPlantesAll].forEach(t => t.classList.remove("active"));
+      activeTab.classList.add("active");
+      currentMode = mode;
       resultsEl.innerHTML = "";
-    });
+      if (mode === 'faune10') setStatus("Onglet Faune (10 derniers jours). Cliquez sur « Me localiser ».");
+      if (mode === 'plantes10') setStatus("Onglet Plantes (10 derniers jours). Cliquez sur « Me localiser ».");
+      if (mode === 'plantesAll') setStatus("Onglet Plantes (toutes périodes). Cliquez sur « Me localiser ».");
+    }
 
-    tabPlantes.addEventListener("click", () => {
-      tabPlantes.classList.add("active");
-      tabFaune.classList.remove("active");
-      currentTaxonId = 47126; // ID iNaturalist pour Plantae
-      setStatus("Onglet Plantes sélectionné. Cliquez sur « Me localiser » pour chercher.");
-      resultsEl.innerHTML = "";
-    });
+    tabFaune.addEventListener("click", () => setActiveTab(tabFaune, 'faune10'));
+    tabPlantesRecent.addEventListener("click", () => setActiveTab(tabPlantesRecent, 'plantes10'));
+    tabPlantesAll.addEventListener("click", () => setActiveTab(tabPlantesAll, 'plantesAll'));
 
     locateBtn.addEventListener("click", handleLocate);
   </script>
