@@ -292,6 +292,22 @@
       return div.innerHTML;
     }
 
+    // Fonction utilitaire pour récupérer le meilleur nom commun disponible
+    function getCommonName(taxon) {
+      if (!taxon) return "Espèce inconnue";
+      // 1. Nom commun français (preferred_common_name avec locale=fr)
+      if (taxon.preferred_common_name) return taxon.preferred_common_name;
+      // 2. Chercher dans taxon_names un nom en français
+      if (taxon.taxon_names && taxon.taxon_names.length > 0) {
+        const frName = taxon.taxon_names.find(tn => tn.locale === "fr" && tn.is_valid);
+        if (frName) return frName.name;
+        const enName = taxon.taxon_names.find(tn => tn.locale === "en" && tn.is_valid);
+        if (enName) return enName.name;
+      }
+      // 3. Fallback : nom scientifique
+      return taxon.name || "Espèce inconnue";
+    }
+
     function renderObservations(observations) {
       resultsEl.innerHTML = "";
       if (!observations || observations.length === 0) {
@@ -319,7 +335,7 @@
         const info = document.createElement("div");
         info.className = "info";
 
-        const commonName = obs.taxon?.preferred_common_name || obs.taxon?.name || "Espèce inconnue";
+        const commonName = getCommonName(obs.taxon);
         const sciName = obs.taxon?.name || "";
 
         info.innerHTML = `
@@ -339,7 +355,7 @@
     }
 
     function openModal(obs) {
-      const commonName = obs.taxon?.preferred_common_name || obs.taxon?.name || "Espèce inconnue";
+      const commonName = getCommonName(obs.taxon);
       const sciName = obs.taxon?.name || "";
 
       modalCommon.textContent = commonName;
@@ -387,7 +403,6 @@
       const lat = geo ? geo[1] : obs.location?.split(",")[0];
       const lng = geo ? geo[0] : obs.location?.split(",")[1];
 
-      // Initialiser la carte après que la modale soit visible
       setTimeout(() => {
         if (!map) {
           map = L.map("modalMap").setView([lat || 48.8566, lng || 2.3522], 12);
@@ -433,7 +448,8 @@
         per_page: 30,
         order_by: "observed_on",
         quality_grade: "research",
-        d1: d1
+        d1: d1,
+        locale: "fr"  // <-- Demande les noms communs en français
       });
 
       const url = `${API_BASE}?${params.toString()}`;
