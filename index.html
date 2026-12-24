@@ -94,7 +94,7 @@
 </head>
 <body>
   <h1>🌿 Faune autour de moi</h1>
-  <p class="subtitle">Données iNaturalist · observations récentes à proximité</p>
+  <p class="subtitle">Données iNaturalist · observations des 10 derniers jours à proximité</p>
 
   <div class="controls">
     <button id="locateBtn">📍 Me localiser et chercher</button>
@@ -124,7 +124,7 @@
     function renderObservations(observations) {
       resultsEl.innerHTML = "";
       if (!observations || observations.length === 0) {
-        resultsEl.innerHTML = '<div class="empty">Aucune observation trouvée dans ce rayon. Essayez un rayon plus large.</div>';
+        resultsEl.innerHTML = '<div class="empty">Aucune observation trouvée dans ce rayon durant les 10 derniers jours. Essayez un rayon plus large.</div>';
         return;
       }
 
@@ -174,13 +174,19 @@
     }
 
     async function fetchNearby(lat, lng, radiusKm) {
+      // Calcul de la date limite : il y a 10 jours par rapport à aujourd'hui
+      const tenDaysAgo = new Date();
+      tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
+      const d1 = tenDaysAgo.toISOString().split("T")[0]; // format YYYY-MM-DD
+
       const params = new URLSearchParams({
         lat: lat.toFixed(4),
         lng: lng.toFixed(4),
         radius: radiusKm,
         per_page: 30,
         order_by: "observed_on",
-        quality_grade: "research"
+        quality_grade: "research",
+        d1: d1
       });
 
       const url = `${API_BASE}?${params.toString()}`;
@@ -209,11 +215,11 @@
           const { latitude, longitude } = position.coords;
           const radius = parseInt(radiusSelect.value, 10);
 
-          setStatus(`Position trouvée (${latitude.toFixed(3)}, ${longitude.toFixed(3)}). Recherche des observations…`);
+          setStatus(`Position trouvée (${latitude.toFixed(3)}, ${longitude.toFixed(3)}). Recherche des observations des 10 derniers jours…`);
 
           try {
             const observations = await fetchNearby(latitude, longitude, radius);
-            setStatus(`${observations.length} observation(s) trouvée(s) dans un rayon de ${radius} km.`);
+            setStatus(`${observations.length} observation(s) des 10 derniers jours dans un rayon de ${radius} km.`);
             renderObservations(observations);
           } catch (err) {
             setStatus("Erreur lors de la récupération des données : " + err.message, true);
